@@ -55,16 +55,16 @@ public final class VfsTestMain {
 		var ciphertextLoggingMiddleware = new LoggingVfsFileSystem("ciphertext", backend);
 		// the shortening layer sits below UVF and is built before vault.uvf can be read, so its threshold is fixed: new vaults get it, other vaults are refused
 		var shorteningMiddleware = new ShorteningFileSystem(ciphertextLoggingMiddleware, NAME_SHORTENING_THRESHOLD, true);
-		var password = readPassword();
 		var csprng = new SecureRandom(); // getInstanceStrong() may block on headless Linux, and the default is a CSPRNG as well
-		boolean createNewVault = Files.notExists(vaultDir.resolve(VAULT_CONFIG_FILE)) && Files.notExists(vaultDir.resolve(VAULT_DATA_DIR));
+		var vaultConfig = vaultDir.resolve(VAULT_CONFIG_FILE);
+		boolean createNewVault = Files.notExists(vaultConfig) && Files.notExists(vaultDir.resolve(VAULT_DATA_DIR));
 
 		var builder = Fuse.builder();
 		if (libraryPath != null && !libraryPath.isBlank()) {
 			builder.setLibraryPath(libraryPath);
 		}
 
-		try (var uvfMiddleware = createNewVault ? initializeVault(shorteningMiddleware, password, csprng) : UvfFileSystem.create(shorteningMiddleware, requireShorteningThreshold(VaultUnlocker.withPassword(password, csprng)));
+		try (var uvfMiddleware = createNewVault ? initializeVault(shorteningMiddleware, readPassword(), csprng) : UvfFileSystem.create(shorteningMiddleware, requireShorteningThreshold(unlocker(vaultConfig, csprng)));
 			 var fuse = builder.build(new FuseVfsOperations(new LoggingVfsFileSystem("cleartext", uvfMiddleware), builder.errno()))) {
 			Runtime.getRuntime().addShutdownHook(new Thread(() -> closeQuietly(fuse), "vfs-test-shutdown"));
 			LOG.info("Mounting {} at {}", vaultDir, mountPoint);
@@ -84,6 +84,13 @@ public final class VfsTestMain {
 		LOG.info("Usage: VfsTestMain <vaultDir> <mountPoint> [fuseLibraryPath]");
 		LOG.info("Opens the vault in <vaultDir>, or creates a new one if neither {} nor {}/ exist yet.", VAULT_CONFIG_FILE, VAULT_DATA_DIR);
 		LOG.info("The vault password is read from the {} environment variable or prompted on the console.", PASSWORD_ENV);
+		LOG.info("Hub-managed vaults are unlocked through the Hub instead; registering this tool as a device needs the account key from {} or the console.", HubLoginHelper.ACCOUNT_KEY_ENV);
+	}
+
+	// Hub-managed vaults are unlocked with the member key fetched from Hub, all others with a password
+	private static VaultUnlocker unlocker(Path vaultConfig, SecureRandom csprng) throws IOException {
+		var hub = HubLoginHelper.forVault(Files.readAllBytes(vaultConfig));
+		return hub != null ? hub.unlocker(csprng) : VaultUnlocker.withPassword(readPassword(), csprng);
 	}
 
 	// refuses vaults whose names were shortened with a different threshold than the one of the shortening layer, as their long names would not map back
