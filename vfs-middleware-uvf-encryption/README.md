@@ -25,6 +25,8 @@ cryptolib (3.x) knows the vault format: `vault.uvf` parsing and unlocking, name 
 
 Node types are decided here, not by cryptolib: a regular file is a plain `*.uvf` file, whereas directories and symbolic links are `*.uvf` directories containing `dir.uvf` or `symlink.uvf`. As the spec demands, a `*.uvf` directory holding both or neither is rejected: hidden from listings, an error for every other operation. Telling the three cases apart costs two stats per listed directory or symbolic link. Every directory's content directory also holds a `dir.uvf` metadata backup, which listings skip and `deleteDirectory` removes.
 
+Deliberate deviation from the spec: a file whose ciphertext size is invalid (not a header plus whole chunks) and a symbolic link whose `symlink.uvf` cannot be read are not hidden but listed with size 0, so that the user can see and delete them. Opening such a file or reading such a link still fails. Hiding them would leave the damage invisible and the node undeletable through the cleartext view.
+
 ## Open file handles
 
 `UvfVfsFile` handles share no state with each other; the ciphertext on the delegate is the single source of truth, so handles in different processes behave the same as handles in this one.
