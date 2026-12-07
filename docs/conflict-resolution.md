@@ -58,6 +58,8 @@ The usual ordering applies (sidecar before node, atomic move of the node), so an
 
 `N'` is not a valid ciphertext name, so the upper layer sees an ordinary conflict copy and resolves it with its own knowledge. Since reported and stored names are related by the hash again, the shortening layer needs no in-memory mapping of conflict names.
 
+**Long names stored as is** (`abc (x).uvf` with more bytes than the threshold, produced by a sync service from an unshortened `abc.uvf`): the spec's canonical form rule applies, so the layer shortens the entry on encounter with the same two steps, sidecar first and then the atomic rename to `H'.shortened.uvf` without replacing an existing node. The upper layer sees `abc (x).uvf` unchanged and treats it like any other conflict copy; if it rejects the name, it can still delete the node, which removes the sidecar as well.
+
 Notes:
 
 - Resolution happens on demand while listing a directory, per hash. Only if the canonical sidecar is missing or invalid is the directory scanned for sidecar copies.

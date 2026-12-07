@@ -144,20 +144,23 @@ public final class ShorteningFileSystem implements VfsFileSystem {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
-		if (!isCanonical(storedName)) {
-			LOG.warn("Skipping {}, its name is reserved or exceeds the shortening threshold", join(storedDir, storedName));
+		ShortenedVaultNode shortened;
+		try {
+			shortened = shortener.shorten(storedName);
+		} catch (IllegalArgumentException _) {
+			LOG.warn("Skipping {}, its name is reserved", join(storedDir, storedName));
 			return null;
 		}
-		return storedEntry;
-	}
-
-	// every name has exactly one stored representation: a name that would have been shortened, or that is reserved, is invalid when found as is
-	private boolean isCanonical(String storedName) {
-		try {
-			return shortener.shorten(storedName) == null;
-		} catch (IllegalArgumentException _) {
-			return false;
+		if (shortened == null) {
+			return storedEntry; // a short name stored as is, the canonical form
 		}
+		// a long name stored as is was written by a process unaware of shortening, e.g. a sync service that renamed a conflicting copy; it is shortened on encounter
+		if (!resolveConflicts) {
+			LOG.info("Skipping {}, it exceeds the shortening threshold and conflict resolution is disabled", join(storedDir, storedName));
+			return null;
+		}
+		var name = shortenInPlace(storedDir, storedName, storedName, createdNodes);
+		return name == null ? null : new VfsDirectoryEntry(name, storedEntry.metadata());
 	}
 
 	// the full name of a shortened node, restoring its sidecar from a conflicting copy if necessary; null if the node cannot be mapped back
@@ -194,23 +197,31 @@ public final class ShorteningFileSystem implements VfsFileSystem {
 			LOG.warn("Skipping conflicting copy {}, the sidecar it shares with {} is missing or invalid", copyPath, join(storedDir, conflict.canonicalName()));
 			return null;
 		}
-		var name = conflict.applyTo(originalName);
+		return shortenInPlace(storedDir, storedName, conflict.applyTo(originalName), createdNodes);
+	}
+
+	/*
+	 * Moves a node found under a non-canonical stored name to the regular shortened node of its full name: the sidecar is written first, then the node is moved atomically without
+	 * replacing an existing one. Returns the full name, or null if the node is left as is.
+	 */
+	private @Nullable String shortenInPlace(String storedDir, String storedName, String name, Set<String> createdNodes) {
+		var path = join(storedDir, storedName);
 		if (name.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_LENGTH) {
-			LOG.warn("Skipping conflicting copy {}, its name would exceed {} bytes", copyPath, MAX_NAME_LENGTH);
+			LOG.warn("Skipping {}, its name would exceed {} bytes", path, MAX_NAME_LENGTH);
 			return null;
 		}
-		var node = new StoredNode(storedDir, name, shortener.shorten(name)); // longer than the original name, hence always shortened
+		var node = new StoredNode(storedDir, name, shortener.shorten(name)); // longer than the threshold, hence always shortened
 		try {
 			writeSidecar(node);
-			delegate.rename(copyPath, node.path(), false);
+			delegate.rename(path, node.path(), false);
 		} catch (FileAlreadyExistsException _) {
-			LOG.warn("Skipping conflicting copy {}, its resolved name is taken by {}", copyPath, node.path());
+			LOG.warn("Skipping {}, its canonical name is taken by {}", path, node.path());
 			return null;
 		} catch (IOException | UnsupportedOperationException e) { // e.g. read-only storage
-			LOG.warn("Skipping conflicting copy {}, it cannot be resolved: {}", copyPath, e.getMessage());
+			LOG.warn("Skipping {}, it cannot be stored under its canonical name: {}", path, e.getMessage());
 			return null;
 		}
-		LOG.info("Resolved conflicting copy {} as {}", copyPath, node.path());
+		LOG.info("Moved {} to {}", path, node.path());
 		createdNodes.add(node.storedName());
 		return name;
 	}

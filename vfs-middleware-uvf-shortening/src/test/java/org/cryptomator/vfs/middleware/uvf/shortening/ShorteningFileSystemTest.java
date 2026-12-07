@@ -342,11 +342,37 @@ class ShorteningFileSystemTest {
 		}
 
 		@Test
-		@DisplayName("a stored name exceeding the threshold is skipped")
-		void testNonCanonicalName() throws IOException {
+		@DisplayName("a stored name exceeding the threshold is shortened on encounter")
+		void testLongStoredName() throws IOException {
 			Files.writeString(root.resolve(OTHER_LONG_NAME), "x");
 
-			assertEquals(List.of(), list("/"));
+			assertEquals(List.of(OTHER_LONG_NAME), list("/"));
+			assertEquals(sorted(storedSidecar(OTHER_LONG_NAME), storedNode(OTHER_LONG_NAME)), storedNames(root));
+			assertEquals(OTHER_LONG_NAME, Files.readString(root.resolve(storedSidecar(OTHER_LONG_NAME))));
+			assertEquals("x", readFile("/" + OTHER_LONG_NAME));
+		}
+
+		@Test
+		@DisplayName("a stored name exceeding the threshold is skipped if its canonical name is taken")
+		void testLongStoredNameTaken() throws IOException {
+			createFile("/" + OTHER_LONG_NAME, "taken");
+			Files.writeString(root.resolve(OTHER_LONG_NAME), "x");
+
+			assertEquals(List.of(OTHER_LONG_NAME), list("/"));
+			assertTrue(Files.exists(root.resolve(OTHER_LONG_NAME)));
+			assertEquals("taken", readFile("/" + OTHER_LONG_NAME));
+		}
+
+		@Test
+		@DisplayName("with conflict resolution disabled, a stored name exceeding the threshold is neither listed nor touched")
+		void testLongStoredNameResolutionDisabled() throws IOException {
+			Files.writeString(root.resolve(OTHER_LONG_NAME), "x");
+			var passive = new ShorteningFileSystem(new NioVfsFileSystem(root), THRESHOLD, false);
+
+			try (var entries = passive.openDirectory("/")) {
+				assertFalse(entries.iterator().hasNext());
+			}
+			assertEquals(List.of(OTHER_LONG_NAME), storedNames(root));
 		}
 
 		@Test
