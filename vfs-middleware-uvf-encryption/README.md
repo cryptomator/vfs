@@ -23,7 +23,7 @@ cryptolib (3.x) knows the vault format: `vault.uvf` parsing and unlocking, name 
 | `VaultReader`, `VaultWriter` | `UvfFileSystem` | the only way cryptolib reads or writes metadata files (`dir.uvf`, `symlink.uvf`); backed by `openFile` / `createFile` on the delegate |
 | `VaultFile` | `UvfVfsFile` | positional read, write and truncate with `CiphertextReader` / `CiphertextWriter` callbacks mapped to the delegate's `VfsFile` |
 
-Node types are decided here, not by cryptolib: a regular file is a plain `*.uvf` file, whereas directories and symbolic links are `*.uvf` directories containing `dir.uvf` or `symlink.uvf`. Every directory's content directory also holds a `dir.uvf` metadata backup, which listings skip and `deleteDirectory` removes.
+Node types are decided here, not by cryptolib: a regular file is a plain `*.uvf` file, whereas directories and symbolic links are `*.uvf` directories containing `dir.uvf` or `symlink.uvf`. As the spec demands, a `*.uvf` directory holding both or neither is rejected: hidden from listings, an error for every other operation. Telling the three cases apart costs two stats per listed directory or symbolic link. Every directory's content directory also holds a `dir.uvf` metadata backup, which listings skip and `deleteDirectory` removes.
 
 ## Open file handles
 

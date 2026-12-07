@@ -510,6 +510,31 @@ class UvfFileSystemTest {
 		}
 
 		@Test
+		@DisplayName("a ciphertext directory holding both dir.uvf and symlink.uvf is rejected")
+		void bothMetadataFiles() throws IOException {
+			fs.createSymbolicLink("/link", "../target");
+			writeFile("/f", "x");
+			var symlinkFile = ciphertext.paths().stream().filter(p -> p.endsWith("/symlink.uvf")).findFirst().orElseThrow();
+			ciphertext.writeFile(symlinkFile.replace("/symlink.uvf", "/dir.uvf"), new byte[0]);
+
+			assertEquals(Set.of("f"), list("/").keySet());
+			assertThrows(FileSystemException.class, () -> fs.readNodeMetadata("/link"));
+			assertThrows(FileSystemException.class, () -> fs.readSymbolicLink("/link"));
+		}
+
+		@Test
+		@DisplayName("a ciphertext directory holding neither dir.uvf nor symlink.uvf is rejected")
+		void noMetadataFile() throws IOException {
+			fs.createDirectory("/d", Set.of());
+			writeFile("/f", "x");
+			var dirFile = ciphertext.paths().stream().filter(p -> p.contains(".uvf/dir.uvf")).findFirst().orElseThrow();
+			ciphertext.deleteFile(dirFile);
+
+			assertEquals(Set.of("f"), list("/").keySet());
+			assertThrows(FileSystemException.class, () -> fs.readNodeMetadata("/d"));
+		}
+
+		@Test
 		@DisplayName("readSymbolicLink on a file fails")
 		void notALink() throws IOException {
 			writeFile("/f", "x");

@@ -169,13 +169,16 @@ public final class UvfFileSystem implements VfsFileSystem, AutoCloseable {
 		return new UvfDirectoryStream(delegate, DirectoryPathResolver.contentDirPath(directory), entry -> toCleartextEntry(directory, entry));
 	}
 
-	// null for entries that are not vault nodes (e.g. the dir.uvf backup) or cannot be decrypted
+	// null for entries that are not vault nodes (e.g. the dir.uvf backup), cannot be decrypted or are invalid
 	private @Nullable VfsDirectoryEntry toCleartextEntry(VaultDirectory directory, VfsDirectoryEntry ciphertextEntry) {
 		try {
 			var cleartextName = directory.decryptName(ciphertextEntry.name());
 			var resolved = new ResolvedPath(directory, directory.encryptName(cleartextName));
 			return new VfsDirectoryEntry(cleartextName, toCleartextMetadata(resolved, ciphertextEntry.metadata()));
 		} catch (IllegalArgumentException | AuthenticationFailedException _) {
+			return null;
+		} catch (InvalidNodeException e) {
+			LOG.warn("Skipping {}, it {}", e.getFile(), e.getReason());
 			return null;
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
@@ -383,12 +386,26 @@ public final class UvfFileSystem implements VfsFileSystem, AutoCloseable {
 		return pathResolver.resolve(path).entryPath();
 	}
 
-	// directories and symlinks are both ciphertext directories, the symlink file tells them apart
+	// directories and symlinks are both ciphertext directories, told apart by the metadata file they hold; the spec rejects one holding both or neither, which costs
+	// two stats per directory entry
 	private VfsNodeType nodeType(ResolvedPath resolved, VfsNodeMetadata entryMetadata) throws IOException {
 		if (entryMetadata.type() != VfsNodeType.DIRECTORY) {
 			return VfsNodeType.FILE;
 		}
-		return metadataOrNull(resolved.symlinkFilePath()) != null ? VfsNodeType.SYMBOLIC_LINK : VfsNodeType.DIRECTORY;
+		boolean hasSymlinkFile = metadataOrNull(resolved.symlinkFilePath()) != null;
+		boolean hasDirFile = metadataOrNull(resolved.dirFilePath()) != null;
+		if (hasSymlinkFile == hasDirFile) {
+			throw new InvalidNodeException(resolved.entryPath(), hasDirFile ? "holds both dir.uvf and symlink.uvf" : "holds neither dir.uvf nor symlink.uvf");
+		}
+		return hasSymlinkFile ? VfsNodeType.SYMBOLIC_LINK : VfsNodeType.DIRECTORY;
+	}
+
+	// a ciphertext directory that is neither a directory nor a symlink according to its metadata files: hidden from listings, an error everywhere else
+	private static final class InvalidNodeException extends FileSystemException {
+
+		InvalidNodeException(String ciphertextPath, String reason) {
+			super(ciphertextPath, null, reason);
+		}
 	}
 
 	private VfsNodeMetadata toCleartextMetadata(ResolvedPath resolved, VfsNodeMetadata entryMetadata) throws IOException {
